@@ -1,0 +1,21 @@
+{
+  "id": "screen-mirror",
+  "name": "Screen Mirror",
+  "version": "0.1.0",
+  "author": "OpenCreator",
+  "description": "See and touch the printer's screen from anywhere, through a link of your own. Off until you set one.",
+  "requires": {
+    "modes": [
+      "soc",
+      "sbc"
+    ],
+    "memory_mb": 512
+  },
+  "startup": [
+    {
+      "name": "mirror",
+      "exec": "bin/mirror.sh",
+      "type": "service"
+    }
+  ]
+}

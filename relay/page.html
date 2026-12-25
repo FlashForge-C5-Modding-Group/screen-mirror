@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Printer screen</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0b0d0f; color: #aab; font: 15px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  canvas { max-width: 100vw; max-height: calc(100vh - 60px); border-radius: 8px; touch-action: none; display: none; }
+  footer { display: flex; gap: 16px; align-items: center; height: 36px; }
+  button { background: #2a2e34; color: #dde; border: 0; border-radius: 6px; padding: 8px 14px; font: inherit; }
+</style>
+<canvas id="screen"></canvas>
+<footer><span id="status">Connecting...</span><button id="photo" hidden>Save a photo</button></footer>
+<script>
+const canvas = document.getElementById("screen");
+const status = document.getElementById("status");
+const photo = document.getElementById("photo");
+const shown = canvas.getContext("2d");
+const panel = document.createElement("canvas");  // as the panel has it, not turned
+const pixels = panel.getContext("2d");
+let ws, hello, work = Promise.resolve(), wait = 1000;
+
+const say = (message) => ws.readyState === 1 && ws.send(JSON.stringify(message));
+
+async function part(data) {
+  const view = new DataView(data);
+  const first = view.getUint16(0), rows = view.getUint16(2), count = hello.w * rows;
+  const stream = new Blob([data.slice(4)]).stream().pipeThrough(new DecompressionStream("deflate"));
+  const colours = new Uint8Array(await new Response(stream).arrayBuffer());
+  const image = pixels.createImageData(hello.w, rows);
+  for (let i = 0, to = 0; i < count; i++, to += 4) {
+    image.data[to] = colours[i];
+    image.data[to + 1] = colours[i + count];
+    image.data[to + 2] = colours[i + 2 * count];
+    image.data[to + 3] = 255;
+  }
+  pixels.putImageData(image, 0, first);
+}
+
+function show() {
+  shown.setTransform(1, 0, 0, 1, canvas.width / 2, canvas.height / 2);
+  shown.rotate(hello.rotate * Math.PI / 2);
+  shown.drawImage(panel, -hello.w / 2, -hello.h / 2);
+}
+
+function told(message) {
+  if (message.t === "hello") {
+    hello = message;
+    panel.width = hello.w;
+    panel.height = hello.h;
+    canvas.width = hello.rotate % 2 ? hello.h : hello.w;
+    canvas.height = hello.rotate % 2 ? hello.w : hello.h;
+    canvas.style.display = "block";
+    photo.hidden = false;
+    status.textContent = hello.touch ? "Live" : "Live, view only";
+  } else if (message.t === "end" && hello) {
+    show();
+    say({ t: "ok" });
+  } else if (message.t === "printer" && !message.on) {
+    status.textContent = "The printer is not connected";
+  }
+}
+
+function connect() {
+  ws = new WebSocket(location.origin.replace("http", "ws") + location.pathname.replace(/\/$/, "") + "/ws?role=viewer");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { wait = 1000; status.textContent = "Waiting for the printer..."; };
+  // one after the other: unpacking takes its time
+  ws.onmessage = ({ data }) => {
+    work = work.then(() => typeof data === "string" ? told(JSON.parse(data)) : hello && part(data)).catch(console.error);
+  };
+  ws.onclose = () => {
+    status.textContent = "Not connected, trying again...";
+    setTimeout(connect, wait);
+    wait = Math.min(wait * 2, 30000);
+  };
+}
+
+// from the page to the panel's own pixels
+function at(event) {
+  const box = canvas.getBoundingClientRect();
+  const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+  const [px, py] = [[x, y], [y, 1 - x], [1 - x, 1 - y], [1 - y, x]][hello.rotate];
+  return { t: "touch", x: Math.round(px * (hello.w - 1)), y: Math.round(py * (hello.h - 1)) };
+}
+let finger = null, last = null, moved = 0, still;
+const lift = () => {
+  if (finger !== null) {
+    if (last) say(last);
+    say({ t: "lift" });
+  }
+  finger = last = null;
+  clearInterval(still);
+};
+canvas.onpointerdown = (event) => {
+  if (!hello || !hello.touch || finger !== null || event.button) return;
+  finger = event.pointerId;
+  canvas.setPointerCapture(finger);
+  let place = at(event);
+  say(place);
+  moved = performance.now();
+  // held still, it is still there
+  still = setInterval(() => { place = last || place; last = null; say(place); }, 1000);
+};
+canvas.onpointermove = (event) => {
+  if (event.pointerId !== finger) return;
+  last = at(event);
+  if (performance.now() - moved > 40) {
+    moved = performance.now();
+    say(last);
+    last = null;
+  }
+};
+canvas.onpointerup = canvas.onpointercancel = (event) => event.pointerId === finger && lift();
+window.onblur = lift;
+canvas.oncontextmenu = (event) => event.preventDefault();
+photo.onclick = () => {
+  const link = document.createElement("a");
+  link.download = "printer-screen.png";
+  link.href = canvas.toDataURL();
+  link.click();
+};
+connect();
+</script>
+</html>

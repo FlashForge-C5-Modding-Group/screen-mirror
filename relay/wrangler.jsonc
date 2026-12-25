@@ -1,0 +1,9 @@
+{
+  "name": "screen-mirror",
+  "main": "worker.js",
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "compatibility_date": "2026-01-01",
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "SCREEN", "class_name": "Screen" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Screen"] }]
+}
