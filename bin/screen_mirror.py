@@ -7,6 +7,7 @@ then this uses about a fifth of one core at most, at the lowest priority.
 import base64
 import ipaddress
 import json
+import mmap
 import os
 import re
 import secrets
@@ -225,9 +226,15 @@ class Screen:
 
     def changes(self):
         """(first row, rows, packed pixels) for each part that changed."""
-        self.fb.seek(numbers("pan")[1] * self.stride)
-        size = self.height * self.stride
-        now = self.fb.read(size)
+        start, size = numbers("pan")[1] * self.stride, self.height * self.stride
+        if start:
+            # a program that draws the next picture beside the one that is shown: the
+            # kernel only lets read() at the first, but maps both
+            with mmap.mmap(self.fb.fileno(), start + size, mmap.MAP_SHARED, mmap.PROT_READ) as both:
+                now = both[start:]
+        else:
+            self.fb.seek(0)
+            now = self.fb.read(size)
         while len(now) < size:
             more = self.fb.read(size - len(now))
             if not more:
